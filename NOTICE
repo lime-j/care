@@ -1,4 +1,4 @@
-CaReNet derives from the EfficientGVI model in the authors' timm fork
+CaReNet derives from the authors' timm development fork
 (revision 5a6bd1bdbb4fffe8d603947377f43cd2e428f7a5).
 This distribution adapts the model for standalone PyTorch use and changes
 weight conversion, checkpoint loading, and spatial shape handling.
@@ -8,7 +8,7 @@ adapts the timm implementation by Ross Wightman, Copyright 2021 Ross Wightman.
 
 training/ contains the ImageNet trainer and the subset of the Apache-2.0
 timm development fork used by CaReNet, including work by Ross Wightman.
-The model registry is limited to EfficientGVI. Local changes defer the
+The model registry is limited to CaReNet. Local changes defer the
 optional fvcore import, handle zero workers, use NumPy bool_, and check the
 requested worker count. The original trainer's optimizer, scheduler, model
 forward passes, augmentation policy implementations and EMA logic are retained.

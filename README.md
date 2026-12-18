@@ -21,7 +21,7 @@ install with `python -m pip install -e ".[train]"`. For model use alone,
 import torch
 from care import CaReNet, merge
 
-model = CaReNet("m1").eval()
+model = CaReNet("carenet_m1").eval()
 x = torch.randn(1, 3, 224, 224)
 with torch.no_grad():
     deployed = merge(model)
@@ -60,9 +60,13 @@ the final spatial head by 0.2, 0.4, 0.6 and 0.8 respectively.
 
 Run from a clone with the training dependencies installed. Both backends
 use [the same trainer](training/train.py) and the original
-[EfficientGVI models](training/timm/models/efficientgvi.py). The compact
+[CaReNet models](training/timm/models/carenet.py). The compact
 `care` package is for integration and deployment. The previous simplified
 training loop has been removed.
+
+The registered model names are `carenet_m1`, `carenet_m2`, `carenet_m3` and
+`carenet_m4`. The Python inference API and evaluation script also accept
+`m1` through `m4` as shorthand.
 
 ### TPU v4-8
 
@@ -141,9 +145,9 @@ The trainer evaluates the EMA model when enabled and uses its validation
 metric for checkpoint selection. For ImageFolder validation and export, run
 
 ```bash
-python evaluate.py output/carenet_m1_224_300ep/best.pth.tar --model m1 \
+python evaluate.py output/carenet_m1_224_300ep/best.pth.tar --model carenet_m1 \
   --val /data/imagenet/val --export m1-merged.pt
-python evaluate.py m1-merged.pt --model m1 --val /data/imagenet/val
+python evaluate.py m1-merged.pt --model carenet_m1 --val /data/imagenet/val
 ```
 
 Choose a fresh export path. Use `--size 256` for 256-pixel runs. The default

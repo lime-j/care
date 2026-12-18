@@ -14,7 +14,12 @@ from care.model import CONFIGS
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
-    parser.add_argument("--model", choices=CONFIGS, required=True)
+    parser.add_argument(
+        "--model",
+        choices=[f"carenet_{variant}" for variant in CONFIGS],
+        type=lambda name: f"carenet_{name}" if name in CONFIGS else name,
+        required=True,
+    )
     parser.add_argument("--val", type=Path)
     parser.add_argument("--workers", type=int, default=0)
     parser.add_argument("--export", type=Path)

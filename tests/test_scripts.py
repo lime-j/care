@@ -14,6 +14,18 @@ TRAINING = ROOT / "training"
 
 
 class TestScripts(unittest.TestCase):
+    def test_model_registry(self):
+        with patch.object(sys, "path", [str(TRAINING), *sys.path]):
+            import timm
+        names = [f"carenet_m{i}" for i in range(1, 5)]
+        self.assertEqual(timm.list_models(), names)
+        for name in names:
+            with self.subTest(name=name):
+                model = timm.create_model(name)
+                self.assertEqual(model.default_cfg["architecture"], name)
+                self.assertEqual(model.default_cfg["crop_pct"], 0.9)
+                self.assertEqual(type(model).__name__, "CaReNet")
+
     def test_imagenet_commands(self):
         with patch.object(sys, "path", [str(TRAINING), *sys.path]):
             import train as trainer
@@ -50,7 +62,7 @@ class TestScripts(unittest.TestCase):
                         data_dir=cmd[-1],
                         output=env["OUTPUT_DIR"],
                         experiment=f"carenet_{suffix}",
-                        model="Efficientgvi_" + model.upper(),
+                        model=f"carenet_{model}",
                         img_size=size,
                         epochs=epochs,
                         dataset=recipe["dataset"] if xla else "",
@@ -71,7 +83,7 @@ class TestScripts(unittest.TestCase):
                     )
                     self.assertEqual((args.warmup_lr, args.seed), (2e-6, 42))
                     self.assertEqual(args.data_dir, cmd[-1])
-                    self.assertEqual(args.model, "Efficientgvi_" + model.upper())
+                    self.assertEqual(args.model, f"carenet_{model}")
                     self.assertEqual(args.img_size, size)
                     self.assertEqual(args.experiment, f"carenet_{suffix}")
                     self.assertEqual(

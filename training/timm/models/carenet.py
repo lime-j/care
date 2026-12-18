@@ -4,7 +4,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-# import torch.nn.modules.normalization.RMSNorm as RMSNorm
 from timm.data import IMAGENET_DEFAULT_MEAN, IMAGENET_DEFAULT_STD
 from timm.models.layers import SqueezeExcite, trunc_normal_
 from .helpers import build_model_with_cfg
@@ -29,18 +28,14 @@ def _cfg(url: str = '', **kwargs):
 
 
 default_cfgs = dict(
-    efficientvim_m1=_cfg(),
-    efficientvim_m2=_cfg(),
-    efficientvim_m3=_cfg(),
-    efficientvim_m4=_cfg(),
+    carenet_m1=_cfg(),
+    carenet_m2=_cfg(),
+    carenet_m3=_cfg(),
+    carenet_m4=_cfg(),
 )
 
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-import math
 
-class GatedConv2d(nn.Module):
+class CaReConv2d(nn.Module):
     def __init__(self, in_channels, out_channels, kernel_size,
                  stride=1, padding=0, dilation=1, groups=1, bias=True):
         super().__init__()
@@ -198,7 +193,7 @@ class LayerNorm1D(nn.Module):
 class ConvLayer2D(nn.Module):
     def __init__(self, in_dim, out_dim, kernel_size=3, stride=1, padding=0, dilation=1, groups=1, norm=nn.BatchNorm2d, act_layer=nn.ReLU, bn_weight_init=1):
         super(ConvLayer2D, self).__init__()
-        self.conv = GatedConv2d(
+        self.conv = CaReConv2d(
             in_dim,
             out_dim,
             kernel_size=(kernel_size, kernel_size),
@@ -383,7 +378,7 @@ class PatchMerging(nn.Module):
         x = x + self.dwconv2(x)
         return x
 
-class HSMSSD(nn.Module):
+class SimpleAttention(nn.Module):
     def __init__(self, d_model, ssd_expand=1, A_init_range=None, state_dim=64):
         super().__init__()
         # ssd_expand 控制内部维度 (d_inner)
@@ -458,13 +453,13 @@ class HSMSSD(nn.Module):
 
         return y, global_state
 
-class EfficientViMBlock(nn.Module):
+class CaReBlock(nn.Module):
     def __init__(self, dim, mlp_ratio=4., ssd_expand=1, state_dim=64):
         super().__init__()
         self.dim = dim
         self.mlp_ratio = mlp_ratio
 
-        self.mixer = HSMSSD(d_model=dim, ssd_expand=ssd_expand,state_dim=state_dim)
+        self.mixer = SimpleAttention(d_model=dim, ssd_expand=ssd_expand,state_dim=state_dim)
         self.norm = LayerNorm1D(dim)
 
         self.dwconv1 = ConvLayer2D(dim, dim, 3, padding=1, groups=dim, bn_weight_init=0, act_layer = None)
@@ -481,7 +476,7 @@ class EfficientViMBlock(nn.Module):
         # DWconv1
         x = (1-alpha[0]) * x + alpha[0] * self.dwconv1(x)
 
-        # HSM-SSD
+        # Simple Attention
         x_prev = x
         x, h = self.mixer(self.norm(x.flatten(2)))
         x = (1-alpha[1]) * x_prev + alpha[1] * x
@@ -494,12 +489,12 @@ class EfficientViMBlock(nn.Module):
         return x, h
 
 
-class EfficientViMStage(nn.Module):
+class CaReStage(nn.Module):
     def __init__(self, in_dim, out_dim, depth,  mlp_ratio=4.,downsample=None, ssd_expand=1, state_dim=64):
         super().__init__()
         self.depth = depth
         self.blocks = nn.ModuleList([
-            EfficientViMBlock(dim=in_dim, mlp_ratio=mlp_ratio, ssd_expand=ssd_expand, state_dim=state_dim) for _ in range(depth)])
+            CaReBlock(dim=in_dim, mlp_ratio=mlp_ratio, ssd_expand=ssd_expand, state_dim=state_dim) for _ in range(depth)])
 
         self.downsample = downsample(in_dim=in_dim, out_dim =out_dim) if downsample is not None else None
 
@@ -513,7 +508,7 @@ class EfficientViMStage(nn.Module):
         return x, x_out, h
 
 
-class Efficientgvi(nn.Module):
+class CaReNet(nn.Module):
     def __init__(self, in_dim=3, num_classes=1000, embed_dim=[128,256,512], depths=[2, 2, 2], mlp_ratio=4., ssd_expand=1, state_dim=[49,25,9], distillation=False, **kwargs):
         super().__init__()
         self.num_layers = len(depths)
@@ -525,7 +520,7 @@ class Efficientgvi(nn.Module):
         # build stages
         self.stages = nn.ModuleList()
         for i_layer in range(self.num_layers):
-            stage = EfficientViMStage(in_dim=int(embed_dim[i_layer]),
+            stage = CaReStage(in_dim=int(embed_dim[i_layer]),
                                out_dim=int(embed_dim[i_layer+1]) if (i_layer < self.num_layers - 1) else None,
                                depth=depths[i_layer],
                                mlp_ratio=mlp_ratio,
@@ -641,13 +636,13 @@ class Efficientgvi(nn.Module):
         return z
 
 
-def _create_efficientgvi(variant, pretrained=False, **kwargs):
-    model = build_model_with_cfg(Efficientgvi, variant, pretrained, **kwargs)
+def _create_carenet(variant, pretrained=False, **kwargs):
+    model = build_model_with_cfg(CaReNet, variant, pretrained, **kwargs)
     return model
 
 
 @register_model
-def Efficientgvi_M1(pretrained=False, **kwargs):
+def carenet_m1(pretrained=False, **kwargs):
     model_kwargs = dict(
         in_dim=3,
         embed_dim=[128, 192, 320],
@@ -657,11 +652,11 @@ def Efficientgvi_M1(pretrained=False, **kwargs):
         state_dim=[64, 32, 16],
         **kwargs,
     )
-    return _create_efficientgvi('efficientvim_m1', pretrained=pretrained, **model_kwargs)
+    return _create_carenet('carenet_m1', pretrained=pretrained, **model_kwargs)
 
 
 @register_model
-def Efficientgvi_M2(pretrained=False, **kwargs):
+def carenet_m2(pretrained=False, **kwargs):
     model_kwargs = dict(
         in_dim=3,
         embed_dim=[128, 256, 512],
@@ -671,11 +666,11 @@ def Efficientgvi_M2(pretrained=False, **kwargs):
         state_dim=[64, 32, 16],
         **kwargs,
     )
-    return _create_efficientgvi('efficientvim_m2', pretrained=pretrained, **model_kwargs)
+    return _create_carenet('carenet_m2', pretrained=pretrained, **model_kwargs)
 
 
 @register_model
-def Efficientgvi_M3(pretrained=False, **kwargs):
+def carenet_m3(pretrained=False, **kwargs):
     model_kwargs = dict(
         in_dim=3,
         embed_dim=[224, 320, 512],
@@ -685,11 +680,11 @@ def Efficientgvi_M3(pretrained=False, **kwargs):
         state_dim=[64, 32, 16],
         **kwargs,
     )
-    return _create_efficientgvi('efficientvim_m3', pretrained=pretrained, **model_kwargs)
+    return _create_carenet('carenet_m3', pretrained=pretrained, **model_kwargs)
 
 
 @register_model
-def Efficientgvi_M4(pretrained=False, **kwargs):
+def carenet_m4(pretrained=False, **kwargs):
     model_kwargs = dict(
         in_dim=3,
         embed_dim=[224, 320, 512],
@@ -699,4 +694,4 @@ def Efficientgvi_M4(pretrained=False, **kwargs):
         state_dim=[64, 32, 16],
         **kwargs,
     )
-    return _create_efficientgvi('efficientvim_m4', pretrained=pretrained, **model_kwargs)
+    return _create_carenet('carenet_m4', pretrained=pretrained, **model_kwargs)

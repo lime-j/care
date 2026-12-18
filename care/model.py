@@ -1,4 +1,4 @@
-"""CaReNet, adapted from the EfficientGVI development model."""
+"""CaReNet image classifiers."""
 
 import torch
 from torch import nn
@@ -338,7 +338,7 @@ class CaReNet(nn.Module):
 
     def __init__(self, variant="m1", num_classes=1000, in_channels=3):
         super().__init__()
-        dims, depths = CONFIGS[variant]
+        dims, depths = CONFIGS[variant.removeprefix("carenet_")]
         self.num_classes = num_classes
         self.patch_embed = Stem(in_channels, dims[0])
         self.stages = nn.ModuleList(

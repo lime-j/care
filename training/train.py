@@ -67,8 +67,8 @@ parser.add_argument('--class-map', default='', type=str, metavar='FILENAME',
                     help='path to class to idx mapping file (default: "")')
 
 # Model parameters
-parser.add_argument('--model', default='resnet50', type=str, metavar='MODEL',
-                    help='Name of model to train (default: "resnet50"')
+parser.add_argument('--model', default='carenet_m1', type=str, metavar='MODEL',
+                    help='CaReNet model (default: carenet_m1)')
 parser.add_argument('--pretrained', action='store_true', default=False,
                     help='Start with pretrained version of specified network (if avail)')
 parser.add_argument('--initial-checkpoint', default='', type=str, metavar='PATH',
@@ -294,6 +294,9 @@ def _parse_args():
     # The main arg parser parses the rest of the args, the usual
     # defaults will have been overridden if config file specified.
     args = parser.parse_args(remaining)
+    # Normalize archived training configs before logging or saving new checkpoints.
+    legacy_names = {f'Efficientgvi_M{i}': f'carenet_m{i}' for i in range(1, 5)}
+    args.model = legacy_names.get(args.model, args.model)
 
     # Cache the args as a text string to save them in the output dir later
     args_text = yaml.safe_dump(args.__dict__, default_flow_style=False)
