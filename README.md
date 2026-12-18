@@ -34,13 +34,14 @@ to check gradients, conversion, legacy checkpoint loading and all four variants.
 
 ## ImageNet-1K
 
-**Reproduction status.** The six launchers run the bundled development trainer.
-The original per-run argument files are still missing. The settings marked
-provisional in [configs/imagenet.yaml](configs/imagenet.yaml) have not been
-verified against the runs behind this table. The reported accuracy has not
-been reproduced with these launchers.
+All six launchers use the [shared ImageNet recipe](configs/imagenet.yaml)
+and [development trainer](training/train.py). The recipe comes from the
+recorded EfficientViM-M1 run of November 25, 2025. It uses the CaRe paper's
+peak LR of **0.0025** in place of the recorded 0.002. Each launcher selects
+the CaReNet variant, input resolution, schedule length and output directory.
+The reported top-1 scores have not been independently reproduced here.
 
-Top-1 and paper parameter counts come from the paper. The last column counts
+Top-1 and paper parameter counts come from the paper. The Merged column counts
 parameters in the converted 1,000-class model with all four heads.
 
 | Model | Input | Epochs | Top-1 (%) | Paper (M) | Merged here (M) | Training script |
@@ -80,22 +81,26 @@ bash scripts/train_m4_256_300ep.sh --xla /data/tfds
 bash scripts/train_m4_256_450ep.sh --xla /data/tfds
 ```
 
-The paper specifies a global batch of 2,048 (4 × 512), AdamW, peak LR
-0.0025, cosine decay to 0.00002, 20 warmup epochs, 10 cooldown epochs,
-gradient norm clipping at 0.02 and EMA decay 0.9995.
+### Shared recipe
 
-**Epoch accounting.** The launchers pass 300 or 450 as the cosine schedule
-length. The [development scheduler](training/timm/scheduler/scheduler_factory.py)
-adds 10 cooldown epochs, producing **310 or 460 total passes**. This interpretation
-follows the comparison command in development commit `c881e1a`. The paper lists
-300 and 450 epochs. The original run logs are needed to resolve the difference.
+| Setting | Value |
+|---|---|
+| Global batch | 2,048 (4 × 512) |
+| AdamW | β₁ = 0.9, β₂ = 0.999, ε = 1e-8, weight decay 0.05 |
+| Learning rate | 20-epoch warmup from 2e-6, configured peak 0.0025, cosine decay to 2e-5 |
+| Gradient clipping | Global norm 0.02 |
+| EMA | Decay 0.9995, EMA validation for checkpoint selection |
+| MESA | Enabled from zero-based epoch 75 (300) or 112 (450) |
+| Mixup / CutMix | Batch mode, α = 0.8 / 1.0, switch probability 0.5 |
+| Augmentation | `rand-m9-mstd0.5-inc1`, horizontal flip 0.5, pixel erasing 0.25 |
+| Label smoothing | 0.1 |
+| Seed | 42 |
 
-**Unverified settings.** The comparison command was for EfficientGRep-M1.
-It supplies the provisional weight decay, optimizer parameters, warmup LR,
-Mixup, CutMix, RandAugment, label smoothing and random erasing settings.
-The fork enables MESA with EMA by default, starting at zero-based epoch
-`int(0.25 * epochs)`. Append `--disable-mesa` to disable it. The use of MESA in
-each reported run remains unconfirmed.
+The recorded run sets `epochs: 300` and `cooldown_epochs: 10`. The
+[development scheduler](training/timm/scheduler/scheduler_factory.py) counts
+warmup within the cosine schedule and adds cooldown afterward. The 300 and
+450 labels therefore correspond to **310 and 460 total epochs** respectively.
+The trainer starts MESA at `int(0.25 * epochs)` before adding cooldown.
 
 ### Local ImageFolder or CUDA
 
@@ -121,7 +126,7 @@ Each experiment writes `args.yaml`, `summary.csv`, `best.pth.tar` and
 (default root `output`). Use a new output directory per run.
 
 To replay a matching run from scratch, point `CARE_ARGS` at its saved
-`args.yaml`. This replaces the provisional configuration, including the
+`args.yaml`. This replaces the shared configuration, including the
 model, dataset type, size and epoch count. The launcher sets the data and
 output paths and clears the resume and initial checkpoint paths. Use the
 same backend and device count as the recorded run. Extra command-line

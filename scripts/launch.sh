@@ -29,11 +29,10 @@ if [[ -n ${CARE_ARGS:-} ]]; then
     # Preserve the recorded schedule and augmentation settings.
     cmd+=(--config "$CARE_ARGS" --resume "" --initial-checkpoint "")
 else
-    echo "Provisional recipe. See configs/imagenet.yaml for unverified settings." >&2
     cmd+=(--config "$root/configs/imagenet.yaml" --model "Efficientgvi_${model^^}"
           --img-size "$size" --epochs "$epochs")
-    if [[ $backend == xla ]]; then
-        cmd+=(--dataset tfds/imagenet2012:5.1.0)
+    if [[ $backend == torch ]]; then
+        cmd+=(--dataset "")
     fi
 fi
 if [[ -n ${BATCH_SIZE:-} ]]; then

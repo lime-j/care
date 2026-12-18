@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import torch
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 TRAINING = ROOT / "training"
@@ -16,6 +17,7 @@ class TestScripts(unittest.TestCase):
     def test_imagenet_commands(self):
         with patch.object(sys, "path", [str(TRAINING), *sys.path]):
             import train as trainer
+        recipe = yaml.safe_load((ROOT / "configs/imagenet.yaml").read_text())
         recipes = [(f"m{i}", 224, 300) for i in range(1, 5)]
         recipes.extend([("m4", 256, 300), ("m4", 256, 450)])
         env = dict(
@@ -43,6 +45,31 @@ class TestScripts(unittest.TestCase):
                     start = argv.index(str(TRAINING / "train.py"))
                     with patch.object(sys, "argv", argv[start:]):
                         args, _ = trainer._parse_args()
+                    expected = dict(
+                        recipe,
+                        data_dir=cmd[-1],
+                        output=env["OUTPUT_DIR"],
+                        experiment=f"carenet_{suffix}",
+                        model="Efficientgvi_" + model.upper(),
+                        img_size=size,
+                        epochs=epochs,
+                        dataset=recipe["dataset"] if xla else "",
+                    )
+                    self.assertDictEqual(vars(args), expected)
+                    self.assertFalse(args.disable_mesa)
+                    self.assertEqual(
+                        (args.mixup, args.cutmix, args.mixup_switch_prob),
+                        (0.8, 1.0, 0.5),
+                    )
+                    self.assertEqual(
+                        (args.aa, args.reprob, args.smoothing),
+                        ("rand-m9-mstd0.5-inc1", 0.25, 0.1),
+                    )
+                    self.assertEqual(
+                        (args.opt_betas, args.opt_eps, args.weight_decay),
+                        ([0.9, 0.999], 1e-8, 0.05),
+                    )
+                    self.assertEqual((args.warmup_lr, args.seed), (2e-6, 42))
                     self.assertEqual(args.data_dir, cmd[-1])
                     self.assertEqual(args.model, "Efficientgvi_" + model.upper())
                     self.assertEqual(args.img_size, size)
