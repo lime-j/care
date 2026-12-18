@@ -41,6 +41,7 @@ def main():
     args = parser.parse_args()
     if args.epochs <= args.warmup + args.cooldown:
         parser.error("epochs must exceed warmup + cooldown")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     if args.output.exists():
         parser.error("choose a new output path")
     world = int(os.environ.get("WORLD_SIZE", "1"))

@@ -37,14 +37,14 @@ to check gradients, conversion, legacy checkpoint loading and all four variants.
 Top-1 and paper parameter counts come from the paper. The last column counts
 parameters in the converted 1,000-class model with all four heads.
 
-| Model | Input | Epochs | Top-1 (%) | Paper (M) | Merged here (M) |
-|---|---:|---:|---:|---:|---:|
-| M1 | 224 | 300 | 73.6 | 6.7 | 6.673 |
-| M2 | 224 | 300 | 76.0 | 13.9 | 13.898 |
-| M3 | 224 | 300 | 78.3 | 16.9 | 16.593 |
-| M4 | 224 | 300 | 79.8 | 19.6 | 19.503 |
-| M4 | 256 | 300 | 80.4 | 19.6 | 19.503 |
-| M4 | 256 | 450 | 80.6 | 19.6 | 19.503 |
+| Model | Input | Epochs | Top-1 (%) | Paper (M) | Merged here (M) | Training script |
+|---|---:|---:|---:|---:|---:|---|
+| M1 | 224 | 300 | 73.6 | 6.7 | 6.673 | [train_m1_224_300ep.sh](scripts/train_m1_224_300ep.sh) |
+| M2 | 224 | 300 | 76.0 | 13.9 | 13.898 | [train_m2_224_300ep.sh](scripts/train_m2_224_300ep.sh) |
+| M3 | 224 | 300 | 78.3 | 16.9 | 16.593 | [train_m3_224_300ep.sh](scripts/train_m3_224_300ep.sh) |
+| M4 | 224 | 300 | 79.8 | 19.6 | 19.503 | [train_m4_224_300ep.sh](scripts/train_m4_224_300ep.sh) |
+| M4 | 256 | 300 | 80.4 | 19.6 | 19.503 | [train_m4_256_300ep.sh](scripts/train_m4_256_300ep.sh) |
+| M4 | 256 | 450 | 80.6 | 19.6 | 19.503 | [train_m4_256_450ep.sh](scripts/train_m4_256_450ep.sh) |
 
 The M3 and M4 count differences remain unresolved. The implementation keeps
 the development model's dimensions and depths. All variants use state sizes
@@ -57,15 +57,29 @@ Use ImageFolder directories such as `/data/imagenet/train/n01440764/*.JPEG`
 and `/data/imagenet/val/n01440764/*.JPEG` with identical class ordering.
 The training script infers the class count.
 
+Each row above links to a Bash launcher. Run one command per experiment.
+
 ```bash
-torchrun --standalone --nproc-per-node=4 train.py /data/imagenet/train \
-    --model m1 --batch-size 512 --epochs 300 --output m1.pt
+bash scripts/train_m1_224_300ep.sh /data/imagenet/train
+bash scripts/train_m2_224_300ep.sh /data/imagenet/train
+bash scripts/train_m3_224_300ep.sh /data/imagenet/train
+bash scripts/train_m4_224_300ep.sh /data/imagenet/train
+bash scripts/train_m4_256_300ep.sh /data/imagenet/train
+bash scripts/train_m4_256_450ep.sh /data/imagenet/train
 ```
 
-For a single device use `python train.py /data/imagenet/train --batch-size 32`.
-Batch size is per process. Adjust it for available memory. The learning rate
-does not scale automatically. Use `--model m4 --size 256 --epochs 450` for the
-longer schedule.
+The default is four local processes with 512 images each (2,048 total).
+Each run writes a separate file such as `output/carenet_m1_224_300ep.pt`.
+Set `OUTPUT_DIR` to a fresh directory for repeat runs. Paths are relative to
+the caller. Extra trainer arguments go after the dataset path.
+
+```bash
+# Inspect the command without starting training.
+DRY_RUN=1 bash scripts/train_m4_256_450ep.sh /data/imagenet/train
+
+# Single device with a smaller batch. Learning rate stays fixed unless overridden.
+NPROC_PER_NODE=1 BATCH_SIZE=32 bash scripts/train_m1_224_300ep.sh /data/imagenet/train --workers 2
+```
 
 The paper used TPU v4-8. This CPU/CUDA reference trainer uses AdamW, a peak
 learning rate of 0.0025, 20 warmup epochs, cosine decay to 0.00002, 10 cooldown
@@ -75,13 +89,34 @@ and the validation crop ratio of 0.875 are reference defaults. The full TPU
 recipe and ImageNet accuracy have not been reproduced with this trainer.
 Each epoch replaces the output with the latest model and EMA weights.
 
+### Optional TPU launch with the development fork
+
+With an existing PyTorch/XLA environment and a compatible `timm-pjrt` checkout
+(see [NOTICE](NOTICE) for the revision), pass `--xla` before the TFDS data
+root. The six launchers use the fork's registered `Efficientgvi_M1` through
+`Efficientgvi_M4` models. The fork and ImageNet data are external dependencies.
+
+```bash
+export TIMM_PJRT_DIR=/path/to/timm-pjrt
+bash scripts/train_m4_256_450ep.sh --xla /data/tfds
+```
+
+These commands reconstruct the paper settings. The original per-model job
+commands were unavailable. The XLA augmentation flags, warmup LR and AdamW
+options follow the EfficientGRep-M1 comparison run in fork commit `c881e1a`.
+The fork enables MESA with EMA by default. Append `--disable-mesa` to turn it
+off. The standalone trainer uses a simpler augmentation pipeline and omits MESA.
+The fork adds 10 cooldown epochs after its cosine schedule, so the launchers
+pass 290 or 440 to reach 300 or 450 total. Append `--epochs 300` or
+`--epochs 450` if the desired total includes 10 additional epochs.
+
 ## Evaluate and export
 
 Bring a checkpoint. This release contains classification code only and ships
 without pretrained weights or downstream detection configurations.
 
 ```bash
-python evaluate.py m1.pt --model m1 --val /data/imagenet/val --export m1-merged.pt
+python evaluate.py output/carenet_m1_224_300ep.pt --model m1 --val /data/imagenet/val --export m1-merged.pt
 python evaluate.py m1-merged.pt --model m1 --val /data/imagenet/val
 ```
 
