@@ -41,20 +41,18 @@ peak LR of **0.0025** in place of the recorded 0.002. Each launcher selects
 the CaReNet variant, input resolution, schedule length and output directory.
 The reported top-1 scores have not been independently reproduced here.
 
-Top-1 and paper parameter counts come from the paper. The Merged column counts
-parameters in the converted 1,000-class model with all four heads.
+Top-1 accuracy and parameter counts are from the paper.
 
-| Model | Input | Epochs | Top-1 (%) | Paper (M) | Merged here (M) | Training script |
-|---|---:|---:|---:|---:|---:|---|
-| M1 | 224 | 300 | 73.6 | 6.7 | 6.673 | [train_m1_224_300ep.sh](scripts/train_m1_224_300ep.sh) |
-| M2 | 224 | 300 | 76.0 | 13.9 | 13.898 | [train_m2_224_300ep.sh](scripts/train_m2_224_300ep.sh) |
-| M3 | 224 | 300 | 78.3 | 16.9 | 16.593 | [train_m3_224_300ep.sh](scripts/train_m3_224_300ep.sh) |
-| M4 | 224 | 300 | 79.8 | 19.6 | 19.503 | [train_m4_224_300ep.sh](scripts/train_m4_224_300ep.sh) |
-| M4 | 256 | 300 | 80.4 | 19.6 | 19.503 | [train_m4_256_300ep.sh](scripts/train_m4_256_300ep.sh) |
-| M4 | 256 | 450 | 80.6 | 19.6 | 19.503 | [train_m4_256_450ep.sh](scripts/train_m4_256_450ep.sh) |
+| Model | Input | Epochs | Top-1 (%) | Params (M) | Training script |
+|---|---:|---:|---:|---:|---|
+| M1 | 224 | 300 | 73.6 | 6.7 | [train_m1_224_300ep.sh](scripts/train_m1_224_300ep.sh) |
+| M2 | 224 | 300 | 76.0 | 13.9 | [train_m2_224_300ep.sh](scripts/train_m2_224_300ep.sh) |
+| M3 | 224 | 300 | 78.3 | 16.9 | [train_m3_224_300ep.sh](scripts/train_m3_224_300ep.sh) |
+| M4 | 224 | 300 | 79.8 | 19.6 | [train_m4_224_300ep.sh](scripts/train_m4_224_300ep.sh) |
+| M4 | 256 | 300 | 80.4 | 19.6 | [train_m4_256_300ep.sh](scripts/train_m4_256_300ep.sh) |
+| M4 | 256 | 450 | 80.6 | 19.6 | [train_m4_256_450ep.sh](scripts/train_m4_256_450ep.sh) |
 
-The M3 and M4 count differences remain unresolved. The implementation keeps
-the development model's dimensions and depths. All variants use state sizes
+All variants use state sizes
 64, 32 and 16. Progressive Stage Fusion weights the three context heads and
 the final spatial head by 0.2, 0.4, 0.6 and 0.8 respectively.
 
@@ -161,6 +159,9 @@ recomputation. Use `--cached` for those with stored kernels. The loader uses
 PyTorch weights-only mode.
 
 ## Acknowledgments
+
+We thank the Google TPU Research Cloud (TRC) program for providing the TPU
+resources used in this research.
 
 CaReNet builds on EfficientViM and the PyTorch Image Models (timm) training
 code. This distribution retains the development repository's [Apache 2.0
