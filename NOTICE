@@ -5,3 +5,10 @@ weight conversion, checkpoint loading, and spatial shape handling.
 
 The architecture builds on EfficientViM. The squeeze-and-excitation module
 adapts the timm implementation by Ross Wightman, Copyright 2021 Ross Wightman.
+
+training/ contains the ImageNet trainer and the subset of the Apache-2.0
+timm development fork used by CaReNet, including work by Ross Wightman.
+The model registry is limited to EfficientGVI. Local changes defer the
+optional fvcore import, handle zero workers, use NumPy bool_, and check the
+requested worker count. The original trainer's optimizer, scheduler, model
+forward passes, augmentation policy implementations and EMA logic are retained.

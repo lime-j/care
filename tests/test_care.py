@@ -53,5 +53,10 @@ class TestCaRe(unittest.TestCase):
             torch.testing.assert_close(load_model(path, "m1", 3)(x), net(x))
             cached = load_model(path, "m1", 3, cached=True)
             self.assertEqual(cached.patch_embed.conv[0].conv.weight.count_nonzero(), 0)
+            torch.save({"train_cfg": {}, "model": state, "model_ema": state}, path)
+            torch.testing.assert_close(load_model(path, "m1", 3)(x), cached(x))
+            torch.testing.assert_close(
+                load_model(path, "m1", 3, cached=False)(x), net(x)
+            )
             torch.save(merge(net).state_dict(), path)
             torch.testing.assert_close(load_model(path, "m1", 3)(x), net(x))

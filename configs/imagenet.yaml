@@ -1,0 +1,32 @@
+# Paper section 5.1. The launcher sets the model, resolution and epoch count.
+batch_size: 512
+opt: adamw
+lr: 0.0025
+min_lr: 0.00002
+sched: cosine
+warmup_epochs: 20
+cooldown_epochs: 10
+clip_mode: norm
+clip_grad: 0.02
+model_ema: true
+model_ema_decay: 0.9995
+
+# Provisional values from the comparison run (c881e1a) and fork defaults.
+# Replace this file with the matching run's args.yaml for exact replay.
+opt_eps: 1.0e-8
+opt_betas: [0.9, 0.999]
+weight_decay: 0.05
+warmup_lr: 0.000002
+mixup: 0.8
+cutmix: 1.0
+mixup_prob: 1.0
+mixup_mode: batch
+mixup_switch_prob: 0.5
+smoothing: 0.1
+aa: rand-m9-mstd0.5-inc1
+reprob: 0.25
+remode: pixel
+disable_mesa: false
+workers: 8
+pin_mem: true
+seed: 42

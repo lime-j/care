@@ -9,7 +9,10 @@ requires-python = ">=3.10"
 dependencies = ["torch>=2.2"]
 
 [project.optional-dependencies]
-train = ["torchvision>=0.17"]
+train = ["torch==2.6.0", "torchvision==0.21.0", "numpy==1.26.4", "pillow==11.3.0", "pyyaml>=6,<7"]
 
 [tool.setuptools]
 packages = ["care"]
+
+[tool.ruff]
+extend-exclude = ["training"]

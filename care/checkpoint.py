@@ -6,11 +6,15 @@ from .layers import CaReConv2d, merge
 from .model import CaReNet
 
 
-def load_model(path, variant, num_classes=1000, *, ema=True, cached=False):
+def load_model(path, variant, num_classes=1000, *, ema=True, cached=None):
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
-    state = checkpoint.get("state_dict", checkpoint)
-    if ema and checkpoint.get("state_dict_ema") is not None:
-        state = checkpoint["state_dict_ema"]
+    native = "model" in checkpoint and "train_cfg" in checkpoint
+    if cached is None:
+        cached = native
+    state = checkpoint["model"] if native else checkpoint.get("state_dict", checkpoint)
+    ema_key = "model_ema" if native else "state_dict_ema"
+    if ema and checkpoint.get(ema_key) is not None:
+        state = checkpoint[ema_key]
     state = {k.removeprefix("module."): v for k, v in state.items()}
     model = CaReNet(variant, num_classes)
     if cached or not any(k.endswith(".p1") for k in state):

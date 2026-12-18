@@ -21,8 +21,12 @@ def main():
     parser.add_argument("--size", type=int, default=224)
     parser.add_argument("--classes", type=int, default=1000)
     parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument("--crop-pct", type=float, default=0.9)
     parser.add_argument(
-        "--cached", action="store_true", help="use legacy cached convolution weights"
+        "--cached",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="use legacy cached convolution weights",
     )
     parser.add_argument("--no-ema", action="store_true")
     args = parser.parse_args()
@@ -49,7 +53,7 @@ def main():
             T.Compose(
                 [
                     T.Resize(
-                        round(args.size / 0.875),
+                        int(args.size / args.crop_pct),
                         interpolation=T.InterpolationMode.BICUBIC,
                     ),
                     T.CenterCrop(args.size),

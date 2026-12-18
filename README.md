@@ -13,7 +13,7 @@ W = W_base + W_aux * softplus(W_gate)
 
 ## Try it
 
-Use Python 3.10+ and a PyTorch build for your device. From the repository root,
+Use Python 3.11 for training. The tested CPU stack uses PyTorch 2.6.0 and torchvision 0.21.0. From the repository root,
 install with `python -m pip install -e ".[train]"`. For model use alone,
 `python -m pip install -e .` requires only PyTorch at runtime.
 
@@ -34,6 +34,12 @@ to check gradients, conversion, legacy checkpoint loading and all four variants.
 
 ## ImageNet-1K
 
+**Reproduction status.** The six launchers run the bundled development trainer.
+The original per-run argument files are still missing. The settings marked
+provisional in [configs/imagenet.yaml](configs/imagenet.yaml) have not been
+verified against the runs behind this table. The reported accuracy has not
+been reproduced with these launchers.
+
 Top-1 and paper parameter counts come from the paper. The last column counts
 parameters in the converted 1,000-class model with all four heads.
 
@@ -51,89 +57,103 @@ the development model's dimensions and depths. All variants use state sizes
 64, 32 and 16. Progressive Stage Fusion weights the three context heads and
 the final spatial head by 0.2, 0.4, 0.6 and 0.8 respectively.
 
-## Train a classifier
+## Training
 
-Use ImageFolder directories such as `/data/imagenet/train/n01440764/*.JPEG`
-and `/data/imagenet/val/n01440764/*.JPEG` with identical class ordering.
-The training script infers the class count.
+Run from a clone with the training dependencies installed. Both backends
+use [the same trainer](training/train.py) and the original
+[EfficientGVI models](training/timm/models/efficientgvi.py). The compact
+`care` package is for integration and deployment. The previous simplified
+training loop has been removed.
 
-Each row above links to a Bash launcher. Run one command per experiment.
+### TPU v4-8
 
-```bash
-bash scripts/train_m1_224_300ep.sh /data/imagenet/train
-bash scripts/train_m2_224_300ep.sh /data/imagenet/train
-bash scripts/train_m3_224_300ep.sh /data/imagenet/train
-bash scripts/train_m4_224_300ep.sh /data/imagenet/train
-bash scripts/train_m4_256_300ep.sh /data/imagenet/train
-bash scripts/train_m4_256_450ep.sh /data/imagenet/train
-```
-
-The default is four local processes with 512 images each (2,048 total).
-Each run writes a separate file such as `output/carenet_m1_224_300ep.pt`.
-Set `OUTPUT_DIR` to a fresh directory for repeat runs. Paths are relative to
-the caller. Extra trainer arguments go after the dataset path.
+Use a TPU environment with compatible PyTorch/XLA, TensorFlow CPU and
+TensorFlow Datasets packages. Prepare the train and validation splits of
+`imagenet2012:5.1.0` under the TFDS root. Choose one experiment below.
 
 ```bash
-# Inspect the command without starting training.
-DRY_RUN=1 bash scripts/train_m4_256_450ep.sh /data/imagenet/train
-
-# Single device with a smaller batch. Learning rate stays fixed unless overridden.
-NPROC_PER_NODE=1 BATCH_SIZE=32 bash scripts/train_m1_224_300ep.sh /data/imagenet/train --workers 2
-```
-
-The paper used TPU v4-8. This CPU/CUDA reference trainer uses AdamW, a peak
-learning rate of 0.0025, 20 warmup epochs, cosine decay to 0.00002, 10 cooldown
-epochs, gradient norm clipping at 0.02 and EMA decay of 0.9995. It counts warmup
-and cooldown within the requested epochs. Weight decay of 0.05, RandAugment
-and the validation crop ratio of 0.875 are reference defaults. The full TPU
-recipe and ImageNet accuracy have not been reproduced with this trainer.
-Each epoch replaces the output with the latest model and EMA weights.
-
-### Optional TPU launch with the development fork
-
-With an existing PyTorch/XLA environment and a compatible `timm-pjrt` checkout
-(see [NOTICE](NOTICE) for the revision), pass `--xla` before the TFDS data
-root. The six launchers use the fork's registered `Efficientgvi_M1` through
-`Efficientgvi_M4` models. The fork and ImageNet data are external dependencies.
-
-```bash
-export TIMM_PJRT_DIR=/path/to/timm-pjrt
+bash scripts/train_m1_224_300ep.sh --xla /data/tfds
+bash scripts/train_m2_224_300ep.sh --xla /data/tfds
+bash scripts/train_m3_224_300ep.sh --xla /data/tfds
+bash scripts/train_m4_224_300ep.sh --xla /data/tfds
+bash scripts/train_m4_256_300ep.sh --xla /data/tfds
 bash scripts/train_m4_256_450ep.sh --xla /data/tfds
 ```
 
-These commands reconstruct the paper settings. The original per-model job
-commands were unavailable. The XLA augmentation flags, warmup LR and AdamW
-options follow the EfficientGRep-M1 comparison run in fork commit `c881e1a`.
-The fork enables MESA with EMA by default. Append `--disable-mesa` to turn it
-off. The standalone trainer uses a simpler augmentation pipeline and omits MESA.
-The fork adds 10 cooldown epochs after its cosine schedule, so the launchers
-pass 290 or 440 to reach 300 or 450 total. Append `--epochs 300` or
-`--epochs 450` if the desired total includes 10 additional epochs.
+The paper specifies a global batch of 2,048 (4 × 512), AdamW, peak LR
+0.0025, cosine decay to 0.00002, 20 warmup epochs, 10 cooldown epochs,
+gradient norm clipping at 0.02 and EMA decay 0.9995.
+
+**Epoch accounting.** The launchers pass 300 or 450 as the cosine schedule
+length. The [development scheduler](training/timm/scheduler/scheduler_factory.py)
+adds 10 cooldown epochs, producing **310 or 460 total passes**. This interpretation
+follows the comparison command in development commit `c881e1a`. The paper lists
+300 and 450 epochs. The original run logs are needed to resolve the difference.
+
+**Unverified settings.** The comparison command was for EfficientGRep-M1.
+It supplies the provisional weight decay, optimizer parameters, warmup LR,
+Mixup, CutMix, RandAugment, label smoothing and random erasing settings.
+The fork enables MESA with EMA by default, starting at zero-based epoch
+`int(0.25 * epochs)`. Append `--disable-mesa` to disable it. The use of MESA in
+each reported run remains unconfirmed.
+
+### Local ImageFolder or CUDA
+
+Pass the **dataset root** containing both `train/<class>/` and `val/<class>/`.
+Omit `--xla` to use ImageFolder. The default launcher uses four CUDA processes.
+For a CPU smoke test, use one process and a small batch.
+
+```bash
+bash scripts/train_m1_224_300ep.sh /data/imagenet
+NPROC_PER_NODE=1 BATCH_SIZE=2 OUTPUT_DIR=output/smoke \
+  bash scripts/train_m1_224_300ep.sh /data/imagenet --force-cpu --workers 0 \
+  --epochs 1 --warmup-epochs 0 --cooldown-epochs 0
+```
+
+Use the smoke command with a tiny dataset. Changing the batch size leaves
+the explicit LR unchanged. Set `DRY_RUN=1` to print the launch command.
+ImageFolder and TFDS differ in decoding and sampling.
+
+### Record and replay
+
+Each experiment writes `args.yaml`, `summary.csv`, `best.pth.tar` and
+`last.pth.tar` under `$OUTPUT_DIR/carenet_<model>_<size>_<epochs>ep/`
+(default root `output`). Use a new output directory per run.
+
+To replay a matching run from scratch, point `CARE_ARGS` at its saved
+`args.yaml`. This replaces the provisional configuration, including the
+model, dataset type, size and epoch count. The launcher sets the data and
+output paths and clears the resume and initial checkpoint paths. Use the
+same backend and device count as the recorded run. Extra command-line
+options override the file.
+
+```bash
+CARE_ARGS=/runs/m1/args.yaml OUTPUT_DIR=output/replay \
+  bash scripts/train_m1_224_300ep.sh --xla /data/tfds
+```
 
 ## Evaluate and export
 
-Bring a checkpoint. This release contains classification code only and ships
-without pretrained weights or downstream detection configurations.
+The trainer evaluates the EMA model when enabled and uses its validation
+metric for checkpoint selection. For ImageFolder validation and export, run
 
 ```bash
-python evaluate.py output/carenet_m1_224_300ep.pt --model m1 --val /data/imagenet/val --export m1-merged.pt
+python evaluate.py output/carenet_m1_224_300ep/best.pth.tar --model m1 \
+  --val /data/imagenet/val --export m1-merged.pt
 python evaluate.py m1-merged.pt --model m1 --val /data/imagenet/val
 ```
 
-Use a fresh export path. Set `--classes` for a custom classifier and
-`--size 256` for 256-pixel evaluation. The exported file holds a plain state
-dict. Load either format with `care.checkpoint.load_model(path, "m1")`.
+Choose a fresh export path. Use `--size 256` for 256-pixel runs. The default
+validation crop ratio is 0.9 with bicubic resizing. Match any recorded override
+using `--crop-pct`. No pretrained weights are bundled.
 
-The loader prefers `state_dict_ema` and accepts `state_dict` or raw tensors.
-Use `--no-ema` to select regular weights. The loader uses PyTorch's weights-only
-mode. For older checkpoints containing custom Python objects, supply a
-tensor-only state dict.
-
-In legacy EfficientGVI snapshots, `p1`, `p2` and `p3` are the auxiliary,
-gate and base parameters. By default, conversion recomputes the kernel from
-these tensors. Historical evaluation read a cached `weight` buffer, which can
-differ after an optimizer or EMA update. Use `--cached` to evaluate or export
-those stored kernels exactly. Keep the training checkpoint for further training.
+For native training checkpoints the loader selects `model_ema` when present
+and reads the stored convolution buffers, matching the development evaluation
+path. Use `--no-ema` for the base model and `--no-cached` to recompute weights
+from the auxiliary, gate and base tensors. Recomputing can change EMA logits.
+Raw tensors and older `state_dict` / `state_dict_ema` checkpoints default to
+recomputation. Use `--cached` for those with stored kernels. The loader uses
+PyTorch weights-only mode.
 
 ## Acknowledgments
 

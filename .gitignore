@@ -7,6 +7,6 @@ build/
 dist/
 *.pt
 *.pth*
-data/
+/data/
 output/
 .env
