@@ -1,0 +1,7 @@
+CaReNet derives from the EfficientGVI model in the authors' timm fork
+(revision 5a6bd1bdbb4fffe8d603947377f43cd2e428f7a5).
+This distribution adapts the model for standalone PyTorch use and changes
+weight conversion, checkpoint loading, and spatial shape handling.
+
+The architecture builds on EfficientViM. The squeeze-and-excitation module
+adapts the timm implementation by Ross Wightman, Copyright 2021 Ross Wightman.
