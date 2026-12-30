@@ -56,6 +56,7 @@ class DeviceEnvCuda(DeviceEnv):
         return DeviceEnvType.CUDA
 
     def wrap_distributed(self, *modules, **kwargs):
+        kwargs.setdefault('broadcast_buffers', False)
         wrapped = [DistributedDataParallel(m, device_ids=[self.local_rank], **kwargs) for m in modules]
         return wrapped[0] if len(wrapped) == 1 else wrapped
 

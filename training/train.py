@@ -617,8 +617,9 @@ def setup_data(args, default_cfg, dev_env: DeviceEnv, mixup_active: bool):
         aug=train_aug_cfg,
     )
 
-    # if using PyTorch XLA and RandomErasing is enabled, we must normalize and do RE in transforms on CPU
-    normalize_in_transform = dev_env.type_xla and args.reprob > 0
+    # Normalize and apply RandomErasing in transforms before Mixup/CutMix on both XLA and CUDA
+    # so GPU and TPU share the exact same Normalize -> RandomErasing -> FP32 Mixup/CutMix pipeline.
+    normalize_in_transform = args.reprob > 0
     loader_train = create_loader_v2(
         dataset_train,
         batch_size=args.batch_size,
@@ -720,11 +721,7 @@ def train_one_epoch(
                         mesa_loss = mesa_loss_fn(student_logits, ema_target).to(loss.dtype)
                         loss = loss + mesa_scale * mesa_loss
 
-        state.updater.apply(loss)
-
-        tracker.mark_iter_step_end()
-
-        state.updater.after_step(
+        after_step_args = (
             after_train_step,
             state,
             services,
@@ -735,6 +732,14 @@ def train_one_epoch(
             loss_meter,
             (output, target, loss),
         )
+        # UpdaterXla.apply calls mark_step after optimizer.step. Queue the
+        # callback first so it sees this update, including the last batch.
+        if state.updater.after_step_closure:
+            state.updater.after_step(*after_step_args)
+        state.updater.apply(loss)
+        tracker.mark_iter_step_end()
+        if not state.updater.after_step_closure:
+            state.updater.after_step(*after_step_args)
 
         tracker.mark_iter()
         # end for
@@ -783,13 +788,12 @@ def after_train_step(
         loss_meter.update(loss, output.shape[0])
 
         if state.model_ema is not None:
-            # FIXME should ema update be included here or in train / updater step? does it matter?
             state.model_ema.update(state.model)
 
-        state = replace(state, step_count_global=state.step_count_global + 1)
+        state.step_count_global += 1
         cfg = state.train_cfg
 
-        if services.monitor is not None and last_step or (step_idx + 1) % cfg.log_interval == 0:
+        if services.monitor is not None and (last_step or (step_idx + 1) % cfg.log_interval == 0):
             global_batch_size = dev_env.world_size * output.shape[0]
             loss_avg = loss_meter.compute()
             if services.monitor is not None:

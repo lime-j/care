@@ -117,7 +117,12 @@ class ModelEmaV2(nn.Module):
             for ema_v, model_v in zip(self.module.state_dict().values(), model.state_dict().values()):
                 if self.device is not None:
                     model_v = model_v.to(device=self.device)
-                ema_v.copy_(update_fn(ema_v, model_v))
+                # Discrete buffers such as num_batches_tracked cannot be
+                # averaged. Rounding the weighted sum can freeze them at zero.
+                if ema_v.is_floating_point() or ema_v.is_complex():
+                    ema_v.copy_(update_fn(ema_v, model_v))
+                else:
+                    ema_v.copy_(model_v)
 
     def update(self, model):
         self._update(model, update_fn=lambda e, m: self.decay * e + (1. - self.decay) * m)

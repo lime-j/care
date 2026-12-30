@@ -39,7 +39,7 @@ class PrefetcherCuda:
             self.random_erasing = None
 
     def __iter__(self):
-        stream = torch.cuda.Stream()
+        stream = torch.cuda.Stream(device=self.device)
         first = True
 
         for next_input, next_target in self.loader:
@@ -57,11 +57,15 @@ class PrefetcherCuda:
             else:
                 first = False
 
-            torch.cuda.current_stream().wait_stream(stream)
+            cur_stream = torch.cuda.current_stream(self.device)
+            cur_stream.wait_stream(stream)
+            next_input.record_stream(cur_stream)
+            next_target.record_stream(cur_stream)
             input = next_input
             target = next_target
 
-        yield input, target
+        if not first:
+            yield input, target
 
     def __len__(self):
         return len(self.loader)

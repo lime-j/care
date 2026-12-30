@@ -186,7 +186,11 @@ def solarize_add(img, add, thresh=128, **__):
 def posterize(img, bits_to_keep, **__):
     if bits_to_keep >= 8:
         return img
-    return ImageOps.posterize(img, bits_to_keep)
+    # At magnitude 10 the original increasing policy keeps zero bits.
+    # Newer Pillow releases reject posterize(..., 0).
+    if bits_to_keep <= 0:
+        return Image.new(img.mode, img.size)
+    return ImageOps.posterize(img, int(bits_to_keep))
 
 
 def contrast(img, factor, **__):
