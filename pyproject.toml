@@ -12,7 +12,7 @@ dependencies = ["torch>=2.2"]
 train = ["torch==2.6.0", "torchvision==0.21.0", "numpy==1.26.4", "pillow==11.3.0", "pyyaml>=6,<7"]
 
 [tool.setuptools]
-packages = ["care"]
+packages = ["care", "care.ops"]
 
 [tool.ruff]
 extend-exclude = ["training"]
