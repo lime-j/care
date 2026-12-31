@@ -2,7 +2,10 @@
 
 **Mingjia Li, Hongkun Xiong, Yuheng Shi, Hengxing Liu, Xiaojie Guo**
 
-**CaReNet-M4 reaches 80.6% top-1 accuracy on ImageNet-1K with 19.6M parameters.**
+**[CaReNet-M1 weights](https://huggingface.co/lime-j/carenet/tree/main/carenet-m1)
+are available.** The merged model achieves **73.674% top-1** and **91.372% top-5**
+on ImageNet-1K at 224 × 224 with 6.7M parameters.
+
 During training, CaRe learns which entries of a convolution kernel to adjust.
 A gate controls the correction for each weight.
 
@@ -14,12 +17,25 @@ The gate depends only on the learned parameters. At deployment, `merge()`
 folds the correction into a standard convolution, eliminating the gate and
 auxiliary weights from the inference graph.
 
-[CaRe layers](care/layers.py) · [CaReNet](care/model.py) · [Training recipe](configs/imagenet.yaml) · [Evaluation](#evaluate-and-export)
+[CaRe layers](care/layers.py) · [CaReNet](care/model.py) · [Pretrained M1](#pretrained-m1) · [GPU training](#reproduce-m1-on-one-gpu) · [Evaluation](#evaluate-and-export)
 
 ## ImageNet-1K results
 
-At 256 × 256, extending the training schedule from 300 to 450 epochs raises
-CaReNet-M4’s reported top-1 accuracy from 80.4% to 80.6%.
+### GPU reproduction
+
+| Model | Input | Epochs | EMA top-1 | Merged top-1 | Merged top-5 | Training script |
+|---|---:|---:|---:|---:|---:|---|
+| [CaReNet-M1](https://huggingface.co/lime-j/carenet) | 224 | 300 | 73.680% | **73.674%** | **91.372%** | [Single GPU](scripts/train_m1_224_300ep_fast.sh) |
+
+The best EMA checkpoint came from epoch 297 (zero-based) on one H100.
+The training model used TF32. After merging its cached convolution weights,
+we evaluated all 50,000 validation images in FP32 with TF32 disabled.
+The released model classified 36,837 images correctly at rank 1.
+
+### Original TPU results
+
+The table below lists the original TPU results and links to the standard
+training launchers. M2, M3 and M4 weights will follow after GPU reproduction.
 
 | Model | Input | Epochs | Top-1 (%) | Params (M) | Training script |
 |---|---:|---:|---:|---:|---|
@@ -30,7 +46,36 @@ CaReNet-M4’s reported top-1 accuracy from 80.4% to 80.6%.
 | CaReNet-M4 | 256 | 300 | 80.4 | 19.6 | [train_m4_256_300ep.sh](scripts/train_m4_256_300ep.sh) |
 | CaReNet-M4 | 256 | 450 | 80.6 | 19.6 | [train_m4_256_450ep.sh](scripts/train_m4_256_450ep.sh) |
 
-## Quick start
+## Pretrained M1
+
+From the repository root, run `python -m pip install -e '.[hub]' torchvision`.
+The first call downloads [M1](https://huggingface.co/lime-j/carenet/tree/main/carenet-m1)
+into the Hugging Face cache. Inference uses standard PyTorch operations.
+
+```python
+import torch
+from PIL import Image
+from torchvision import transforms as T
+from care import load_pretrained
+
+model = load_pretrained("m1")
+preprocess = T.Compose([
+    T.Resize(248, interpolation=T.InterpolationMode.BICUBIC),
+    T.CenterCrop(224),
+    T.ToTensor(),
+    T.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
+])
+image = Image.open("image.jpg").convert("RGB")
+with torch.inference_mode():
+    logits = model(preprocess(image).unsqueeze(0))
+    print(logits.argmax(dim=1).item())  # ImageNet-1K class index
+```
+
+For offline inference, download
+[`model.safetensors`](https://huggingface.co/lime-j/carenet/resolve/main/carenet-m1/model.safetensors)
+and call `care.checkpoint.load_model("model.safetensors", "m1")`.
+
+## Merge a model
 
 Install the model package from the repository root with
 `python -m pip install -e .`. This example verifies that merging preserves
@@ -50,14 +95,48 @@ with torch.no_grad():
 
 ## Training
 
+### Reproduce M1 on one GPU
+
+The [GPU trainer](scripts/train_care_fast.py) uses CUDA Graphs, NVIDIA DALI
+and [Triton kernels](care/ops) for the CaRe layers and GPU RandAugment.
+The release run used Python 3.12, PyTorch 2.12.0 and torchvision 0.27.0
+for CUDA 13.0, Triton 3.7.0, DALI 2.5.0 and nvImageCodec 0.10.1.12.
+Use a CUDA environment with these components and install the data dependencies
+with `python -m pip install -e . numpy pillow pyyaml pyarrow`.
+
+With access to ImageNet-1K, prepare the full-resolution training JPEGs and
+the validation crops in a fresh directory. The preparation script downloads
+both splits. Skip it if the indexed data and validation cache already exist.
+
+```bash
+export DATA=/data/imagenet-indexed
+python scripts/prepare_imagenet_bin.py --train-repo benjamin-paine/imagenet-1k \
+  --out-dir "$DATA" --val-raw-path "$DATA/val_224.raw"
+OUTPUT_DIR=output/m1-gpu bash scripts/train_m1_224_300ep_fast.sh
+```
+
+The [release script](scripts/train_m1_224_300ep_fast.sh) requires a new
+output directory. It processes a batch of 2,048 images in one forward pass,
+with four groups of 512 for batch normalization and Mixup/CutMix. It runs
+632 optimizer steps per epoch in FP32 with TF32 enabled. The configured
+learning rate is 0.00275. Warmup is part of the cosine schedule, so the
+highest scheduled value is about 0.00272017 at epoch 20.
+
+The script resumes from `last.pth.tar` after epochs 2 and 4 to match the
+decoder settings and augmentation restarts of the release run. It stops
+after 300 epochs (189,600 updates), before cooldown. The best EMA checkpoint
+is saved to `output/m1-gpu/best.pth.tar`.
+
+### Standard training launchers
+
 With Python 3.11, run `python -m pip install -e ".[train]"` to install the
 training dependencies, including PyTorch 2.6.0 and torchvision 0.21.0.
 
-Choose a script from the results table. Each script sets the model, input
+Choose a script from the TPU results table. Each script sets the model, input
 resolution and schedule length. All six use the same [trainer](training/train.py)
 and [ImageNet configuration](configs/imagenet.yaml).
 
-### TPU v4-8
+#### TPU v4-8
 
 Install PyTorch/XLA, TensorFlow CPU and TensorFlow Datasets in your TPU
 environment. Prepare the train and validation splits of `imagenet2012:5.1.0`
@@ -67,7 +146,7 @@ under the TFDS root. To train CaReNet-M4 at 256 × 256, run
 bash scripts/train_m4_256_450ep.sh --xla /data/tfds
 ```
 
-### CUDA and CPU
+#### CUDA and CPU
 
 For ImageFolder, pass the directory containing `train/<class>/` and
 `val/<class>/`. The default launcher uses four GPUs.
@@ -87,13 +166,13 @@ NPROC_PER_NODE=1 BATCH_SIZE=2 OUTPUT_DIR=output/smoke \
 Set `DRY_RUN=1` to preview a command. When changing the batch size, use
 `--lr` to adjust the learning rate.
 
-### Training recipe
+### Standard training recipe
 
 | Setting | Value |
 |---|---|
 | Global batch | 2,048 (4 × 512) |
 | AdamW | β₁ = 0.9, β₂ = 0.999, ε = 1e-8, weight decay 0.05 |
-| Learning rate | 20-epoch warmup from 2e-6, configured peak 0.0025, cosine decay to 2e-5 |
+| Learning rate | 20-epoch warmup from 2e-6, configured LR 0.00275 for M1 and 0.0025 for M2–M4, cosine decay to 2e-5 |
 | Gradient clipping | Global norm 0.02 |
 | EMA | Decay 0.9995, EMA validation for checkpoint selection |
 | MESA | Enabled from zero-based epoch 75 (300) or 112 (450) |
@@ -102,9 +181,11 @@ Set `DRY_RUN=1` to preview a command. When changing the batch size, use
 | Label smoothing | 0.1 |
 | Seed | 42 |
 
-The [scheduler](training/timm/scheduler/scheduler_factory.py) includes warmup
+The standard [scheduler](training/timm/scheduler/scheduler_factory.py) includes warmup
 in the 300- or 450-epoch schedule and adds 10 cooldown epochs, for a total
-of 310 or 460 epochs.
+of 310 or 460 epochs. The M1 launchers use the LR from the GPU reproduction.
+Use `--lr 0.0025` for the previous M1 default. `CARE_ARGS` preserves the LR
+stored in the supplied configuration.
 
 ### Checkpoints and repeat runs
 
@@ -123,13 +204,21 @@ CARE_ARGS=/runs/m1/args.yaml OUTPUT_DIR=output/replay \
 
 ## Evaluate and export
 
-The first command evaluates a training checkpoint and exports the merged
-weights. The second evaluates the exported model.
+To evaluate the released weights, pass an ImageFolder validation split with
+the 1,000 ImageNet class directories in class-index order.
 
 ```bash
-python evaluate.py output/carenet_m1_224_300ep/best.pth.tar --model carenet_m1 \
-  --val /data/imagenet/val --export m1-merged.pt
-python evaluate.py m1-merged.pt --model carenet_m1 --val /data/imagenet/val
+python evaluate.py model.safetensors --model m1 --val /data/imagenet/val \
+  --no-tf32 --batch-size 256
+```
+
+To export the cached EMA kernels from the GPU trainer, install the `hub`
+extra and run the following commands. Use a fresh export path. A `.pt`
+extension selects the PyTorch state dict format.
+
+```bash
+python evaluate.py output/m1-gpu/best.pth.tar --model m1 --export m1-merged.safetensors
+python evaluate.py m1-merged.safetensors --model m1 --val /data/imagenet/val --no-tf32 --batch-size 256
 ```
 
 Use `--size 256` for 256-pixel models. Validation uses bicubic resizing and

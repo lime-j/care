@@ -1,7 +1,7 @@
 # ImageNet training settings from the 2025-11-25 14:38:03 EfficientViM_M1 run.
 # Launchers provide the CaReNet model, image size, epochs and run paths.
 
-# Optimizer and schedule. CaRe uses the paper LR in place of the recorded 0.002.
+# Shared optimizer and schedule. The M1 launcher overrides lr with 0.00275.
 opt: adamw
 opt_betas:
 - 0.9

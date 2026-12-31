@@ -1,15 +1,45 @@
 import tempfile
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 from torch import nn
 
-from care import CaReConv2d, CaReNet, merge
+from care import CaReConv2d, CaReNet, load_pretrained, merge
 from care.checkpoint import load_model
 
 
 class TestCaRe(unittest.TestCase):
+    def test_unreleased_model(self):
+        with self.assertRaisesRegex(ValueError, "only for M1"):
+            load_pretrained("m2")
+
+    @unittest.skipUnless(
+        find_spec("huggingface_hub") and find_spec("safetensors"), "Requires hub extra"
+    )
+    @torch.inference_mode()
+    def test_pretrained_merged_weights(self):
+        from safetensors.torch import save_file
+
+        model = merge(CaReNet("m1"))
+        x = torch.randn(1, 3, 224, 224)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model.safetensors"
+            save_file(model.state_dict(), str(path))
+            with patch("huggingface_hub.hf_hub_download", return_value=str(path)) as get:
+                loaded = load_pretrained("carenet_m1", revision="main", cache_dir=tmp)
+            get.assert_called_once_with(
+                repo_id="lime-j/carenet",
+                filename="carenet-m1/model.safetensors",
+                revision="main",
+                cache_dir=tmp,
+            )
+            self.assertFalse(loaded.training)
+            self.assertFalse(any(isinstance(m, CaReConv2d) for m in loaded.modules()))
+            torch.testing.assert_close(loaded(x), model(x), rtol=0, atol=0)
+
     def test_gradients_and_merge_after_update(self):
         layer = CaReConv2d(4, 4, 3, padding=1, groups=4).double()
         x = torch.randn(2, 4, 7, 9, dtype=torch.double)

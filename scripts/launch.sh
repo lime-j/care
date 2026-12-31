@@ -31,6 +31,9 @@ if [[ -n ${CARE_ARGS:-} ]]; then
 else
     cmd+=(--config "$root/configs/imagenet.yaml" --model "carenet_${model}"
           --img-size "$size" --epochs "$epochs")
+    if [[ $model == m1 ]]; then
+        cmd+=(--lr 0.00275)
+    fi
     if [[ $backend == torch ]]; then
         cmd+=(--dataset "")
     fi
