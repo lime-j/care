@@ -2,9 +2,6 @@
 
 **Mingjia Li, Hongkun Xiong, Yuheng Shi, Hengxing Liu, Xiaojie Guo**
 
-**[CaReNet-M1 weights](https://huggingface.co/lime-j/carenet/tree/main/carenet-m1)
-are available.** The merged model achieves **73.674% top-1** and **91.372% top-5**
-on ImageNet-1K at 224 × 224 with 6.7M parameters.
 
 During training, CaRe learns which entries of a convolution kernel to adjust.
 A gate controls the correction for each weight.
@@ -27,10 +24,7 @@ auxiliary weights from the inference graph.
 |---|---:|---:|---:|---:|---:|---|
 | [CaReNet-M1](https://huggingface.co/lime-j/carenet) | 224 | 300 | 73.680% | **73.674%** | **91.372%** | [Single GPU](scripts/train_m1_224_300ep_fast.sh) |
 
-The best EMA checkpoint came from epoch 297 (zero-based) on one H100.
-The training model used TF32. After merging its cached convolution weights,
-we evaluated all 50,000 validation images in FP32 with TF32 disabled.
-The released model classified 36,837 images correctly at rank 1.
+We are re-training all variants on GPU and release checkpoints on GPU to make sure 100% reproducibility. 
 
 ### Original TPU results
 
