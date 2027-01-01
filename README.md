@@ -185,7 +185,7 @@ Set `DRY_RUN=1` to preview the launch command.
 
 All six scripts use the same [trainer](training/train.py) and
 [ImageNet configuration](configs/imagenet.yaml). If you change the batch
-size, use `--lr` to adjust the learning rate.
+size, use `--lr` to adjust the learning rate. Please note that previous methods, say, EfficientViM and SHViT use MESA. To make a fair comparison, we keep MESA settings aligned with previous methods.
 
 | Setting | Value |
 |---|---|
