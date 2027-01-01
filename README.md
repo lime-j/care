@@ -14,7 +14,7 @@ The gate depends only on the learned parameters. At deployment, `merge()`
 folds the correction into a standard convolution, eliminating the gate and
 auxiliary weights from the inference graph.
 
-[CaRe layers](care/layers.py) · [CaReNet](care/model.py) · [Pretrained M1](#pretrained-m1) · [GPU training](#reproduce-m1-on-one-gpu) · [Evaluation](#evaluate-and-export)
+[CaRe layers](care/layers.py) · [CaReNet](care/model.py) · [Pretrained M1](#pretrained-m1) · [Reproduce on GPU](#reproduce-on-gpu) · [Evaluation](#evaluate-and-export)
 
 ## ImageNet-1K results
 
@@ -91,11 +91,24 @@ with torch.no_grad():
 
 ## Training
 
-### Reproduce M1 on one GPU
+### Reproduce on GPU
+
+All four GPU runs use 224 × 224 inputs, a global batch of 2,048 images and
+632 optimizer steps per epoch. They share a 300-epoch cosine schedule with
+20 warmup epochs and a configured learning rate of 0.00275. The highest
+scheduled rate is about 0.00272017 at epoch 20.
+
+| Model | GPUs | Images per GPU | BN and Mixup group size | Precision |
+|---|---|---:|---:|---|
+| M1 | 1 × H100 | 2,048 | 512 | FP32 with TF32 |
+| M2, M3 | 4 × RTX 4090 per model | 512 | 512 | BF16 |
+| M4 | 8 × RTX 4090 | 256 | 256 | BF16 |
+
+#### Prepare ImageNet-1K
 
 The [GPU trainer](scripts/train_care_fast.py) uses CUDA Graphs, NVIDIA DALI
-and [Triton kernels](care/ops) for the CaRe layers and GPU RandAugment.
-The release run used Python 3.12, PyTorch 2.12.0 and torchvision 0.27.0
+and [Triton kernels](care/ops) for CaRe layers and RandAugment.
+The M1 run used Python 3.12, PyTorch 2.12.0 and torchvision 0.27.0
 for CUDA 13.0, Triton 3.7.0, DALI 2.5.0 and nvImageCodec 0.10.1.12.
 Use a CUDA environment with these components and install the data dependencies
 with `python -m pip install -e . numpy pillow pyyaml pyarrow`.
@@ -108,20 +121,48 @@ both splits. Skip it if the indexed data and validation cache already exist.
 export DATA=/data/imagenet-indexed
 python scripts/prepare_imagenet_bin.py --train-repo benjamin-paine/imagenet-1k \
   --out-dir "$DATA" --val-raw-path "$DATA/val_224.raw"
-OUTPUT_DIR=output/m1-gpu bash scripts/train_m1_224_300ep_fast.sh
 ```
 
-The [release script](scripts/train_m1_224_300ep_fast.sh) requires a new
-output directory. It processes a batch of 2,048 images in one forward pass,
-with four groups of 512 for batch normalization and Mixup/CutMix. It runs
-632 optimizer steps per epoch in FP32 with TF32 enabled. The configured
-learning rate is 0.00275. Warmup is part of the cosine schedule, so the
-highest scheduled value is about 0.00272017 at epoch 20.
+#### M1 on one GPU
+
+Run the [M1 script](scripts/train_m1_224_300ep_fast.sh) with a fresh output directory.
+
+```bash
+OUTPUT_DIR=output/m1-gpu bash scripts/train_m1_224_300ep_fast.sh
+```
 
 The script resumes from `last.pth.tar` after epochs 2 and 4 to match the
 decoder settings and augmentation restarts of the release run. It stops
 after 300 epochs (189,600 updates), before cooldown. The best EMA checkpoint
 is saved to `output/m1-gpu/best.pth.tar`.
+
+#### M2, M3 and M4 on multiple GPUs
+
+Set `model` to `m2`, `m3` or `m4` and use a fresh output directory for each
+run. The command launches one process per GPU on a single host. Each process
+uses its local batch for batch normalization and Mixup/CutMix.
+
+```bash
+model=m4
+gpus=4
+if [ "$model" = m4 ]; then gpus=8; fi
+local_batch=$((2048 / gpus))
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+torchrun --standalone --nproc-per-node="$gpus" scripts/train_care_fast.py \
+  --model "carenet_$model" --img-size 224 --data-dir "$DATA" --data-mode dali_gpu_pil \
+  --output-dir "output/$model-gpu" --precision bf16 --tf32 --seed 42 \
+  --batch-size 2048 --bn-group-size "$local_batch" --mixup-group-size "$local_batch" \
+  --steps-per-epoch 632 --epochs 300 --warmup-epochs 20 --cooldown-epochs 10 \
+  --lr 0.00275 --warmup-lr 2e-6 --min-lr 2e-5 --weight-decay 0.05 --clip-grad 0.02 \
+  --ema-decay 0.9995 --mesa-start-epoch 75 --mesa-scale 1 --ra-mstd 0.5 \
+  --workers 8 --decode-threads 8 --val-batch-size 256 --dali-prefetch 2 \
+  --dali-hot-bytes 160000000000 --val-base-interval 5 --save-interval 50
+```
+
+The multi-GPU runs include 10 cooldown epochs after the 300-epoch schedule.
+The trainer selects `best.pth.tar` by EMA top-1 across the entire run.
+To continue an interrupted run, append `--resume "output/$model-gpu/last.pth.tar"`
+to the same command.
 
 ### Standard training launchers
 
