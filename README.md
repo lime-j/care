@@ -14,7 +14,7 @@ The gate depends only on the learned parameters. At deployment, `merge()`
 folds the correction into a standard convolution, eliminating the gate and
 auxiliary weights from the inference graph.
 
-[CaRe layers](care/layers.py) · [CaReNet](care/model.py) · [Pretrained M1](#pretrained-m1) · [Reproduce on GPU](#reproduce-on-gpu) · [Evaluation](#evaluate-and-export)
+[CaRe layers](care/layers.py) · [CaReNet](care/model.py) · [Pretrained M1](#pretrained-m1) · [Reproduce on GPU](#reproduce-on-gpu) · [Reproduce on TPU](#reproduce-on-tpu) · [Evaluation](#evaluate-and-export)
 
 ## ImageNet-1K results
 
@@ -30,8 +30,8 @@ We are re-training all variants on GPU and release checkpoints on GPU to make su
 
 ### Original TPU results
 
-The table below lists the original TPU results and links to the standard
-training launchers. M2, M3 and M4 weights will follow after GPU reproduction.
+Each row links to the training script for that model, resolution and schedule.
+See [Reproduce on TPU](#reproduce-on-tpu) for setup and usage.
 
 | Model | Input | Epochs | Top-1 (%) | Params (M) | Training script |
 |---|---:|---:|---:|---:|---|
@@ -164,46 +164,28 @@ The trainer selects `best.pth.tar` by EMA top-1 across the entire run.
 To continue an interrupted run, append `--resume "output/$model-gpu/last.pth.tar"`
 to the same command.
 
-### Standard training launchers
+### Reproduce on TPU
 
-With Python 3.11, run `python -m pip install -e ".[train]"` to install the
-training dependencies, including PyTorch 2.6.0 and torchvision 0.21.0.
+On a TPU v4-8 host with Python 3.11, run `python -m pip install -e ".[train]"`
+to install PyTorch 2.6.0 and torchvision 0.21.0. Install a matching version
+of PyTorch/XLA, TensorFlow CPU and TensorFlow Datasets. Prepare the train
+and validation splits of `imagenet2012:5.1.0` under your TFDS root.
 
-Choose a script from the TPU results table. Each script sets the model, input
-resolution and schedule length. All six use the same [trainer](training/train.py)
-and [ImageNet configuration](configs/imagenet.yaml).
-
-#### TPU v4-8
-
-Install PyTorch/XLA, TensorFlow CPU and TensorFlow Datasets in your TPU
-environment. Prepare the train and validation splits of `imagenet2012:5.1.0`
-under the TFDS root. To train CaReNet-M4 at 256 × 256, run
+Choose a script from the [TPU results table](#original-tpu-results) and pass
+`--xla` before the TFDS root. For example, to train M4 at 256 × 256 for
+450 epochs, run
 
 ```bash
 bash scripts/train_m4_256_450ep.sh --xla /data/tfds
 ```
 
-#### CUDA and CPU
+Set `DRY_RUN=1` to preview the launch command.
 
-For ImageFolder, pass the directory containing `train/<class>/` and
-`val/<class>/`. The default launcher uses four GPUs.
+#### Training recipe
 
-```bash
-bash scripts/train_m1_224_300ep.sh /data/imagenet
-```
-
-For a CPU smoke test on a small dataset, run
-
-```bash
-NPROC_PER_NODE=1 BATCH_SIZE=2 OUTPUT_DIR=output/smoke \
-  bash scripts/train_m1_224_300ep.sh /data/imagenet --force-cpu --workers 0 \
-  --epochs 1 --warmup-epochs 0 --cooldown-epochs 0
-```
-
-Set `DRY_RUN=1` to preview a command. When changing the batch size, use
-`--lr` to adjust the learning rate.
-
-### Standard training recipe
+All six scripts use the same [trainer](training/train.py) and
+[ImageNet configuration](configs/imagenet.yaml). If you change the batch
+size, use `--lr` to adjust the learning rate.
 
 | Setting | Value |
 |---|---|
@@ -218,13 +200,12 @@ Set `DRY_RUN=1` to preview a command. When changing the batch size, use
 | Label smoothing | 0.1 |
 | Seed | 42 |
 
-The standard [scheduler](training/timm/scheduler/scheduler_factory.py) includes warmup
-in the 300- or 450-epoch schedule and adds 10 cooldown epochs, for a total
-of 310 or 460 epochs. The M1 launchers use the LR from the GPU reproduction.
-Use `--lr 0.0025` for the previous M1 default. `CARE_ARGS` preserves the LR
-stored in the supplied configuration.
+The [scheduler](training/timm/scheduler/scheduler_factory.py) includes warmup
+in the 300- or 450-epoch schedule and adds 10 cooldown epochs.
+Use `--lr 0.0025` for the previous M1 default. `CARE_ARGS` preserves the
+learning rate stored in the supplied configuration.
 
-### Checkpoints and repeat runs
+#### Checkpoints and repeat runs
 
 The trainer selects `best.pth.tar` by EMA validation accuracy. Each run also
 saves `last.pth.tar`, `summary.csv` and `args.yaml` in
@@ -237,6 +218,18 @@ Command-line options override the saved settings.
 ```bash
 CARE_ARGS=/runs/m1/args.yaml OUTPUT_DIR=output/replay \
   bash scripts/train_m1_224_300ep.sh --xla /data/tfds
+```
+
+### CPU smoke test
+
+Install the training dependencies with `python -m pip install -e ".[train]"`.
+Use a small ImageFolder dataset with `train/<class>/` and `val/<class>/`
+directories to check the training loop for one epoch.
+
+```bash
+NPROC_PER_NODE=1 BATCH_SIZE=2 OUTPUT_DIR=output/smoke \
+  bash scripts/train_m1_224_300ep.sh /data/imagenet --force-cpu --workers 0 \
+  --epochs 1 --warmup-epochs 0 --cooldown-epochs 0
 ```
 
 ## Evaluate and export
