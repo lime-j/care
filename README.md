@@ -23,7 +23,7 @@ auxiliary weights from the inference graph.
 | Model | Input | Epochs | EMA top-1 | Merged top-1 | Merged top-5 | Training script |
 |---|---:|---:|---:|---:|---:|---|
 | [CaReNet-M1](https://huggingface.co/lime-j/carenet) | 224 | 300 | 73.680% | **73.674%** | **91.372%** | [Single GPU](scripts/train_m1_224_300ep_fast.sh) |
-| [CaReNet-M2](https://huggingface.co/lime-j/carenet/tree/main/carenet-m2) | 224 | 300 + 10 | 75.936% (BF16) | **75.918%** (BF16) | **92.692%** (BF16) | [4× RTX 4090, BF16](scripts/train_care_fast.py) |
+| [CaReNet-M2](https://huggingface.co/lime-j/carenet/tree/main/carenet-m2) | 224 | 300 | 75.936% (BF16) | **75.918%** (BF16) | **92.692%** (BF16) | [4× RTX 4090, BF16](scripts/train_care_fast.py) |
 
 We are re-training all variants on GPU and release checkpoints on GPU to make sure 100% reproducibility. 
 
