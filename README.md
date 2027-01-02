@@ -20,14 +20,14 @@ auxiliary weights from the inference graph.
 
 ### GPU reproduction
 
-| Model | Input | Epochs | EMA top-1 | Merged top-1 | Merged top-5 | Training script |
+| Model | Input | Epochs | EMA top-1 | Merged top-1 | Merged top-5 | Launch script |
 |---|---:|---:|---:|---:|---:|---|
 | [CaReNet-M1](https://huggingface.co/lime-j/carenet) | 224 | 300 | 73.680% | **73.674%** | **91.372%** | [1 GPU](scripts/train_m1_224_300ep_fast.sh) |
-| [CaReNet-M2](https://huggingface.co/lime-j/carenet/tree/main/carenet-m2) | 224 | 300 | 75.936% (BF16) | **75.918%** (BF16) | **92.692%** (BF16) | [4 GPUs](scripts/train_care_fast.py) |
-| [CaReNet-M3](https://huggingface.co/lime-j/carenet/tree/main/carenet-m3) | 224 | 300 | 78.314% (BF16) | **78.318%** (BF16) | **94.100%** (BF16) | [4 GPUs](scripts/train_care_fast.py) |
-| [CaReNet-M4](https://huggingface.co/lime-j/carenet/tree/main/carenet-m4) | 224 | 300 | 79.720% (BF16) | **79.710%** (BF16) | **94.650%** (BF16) | [8 GPUs](scripts/train_care_fast.py) |
-| [CaReNet-M4](https://huggingface.co/lime-j/carenet/tree/main/carenet-m4-256-300ep) | 256 | 300 | 80.488% (BF16) | **80.476%** (BF16) | **95.016%** (BF16) | [8 GPUs](scripts/train_care_fast.py) |
-| [CaReNet-M4](https://huggingface.co/lime-j/carenet/tree/main/carenet-m4-256-450ep) | 256 | 450 | 80.634% (BF16) | **80.624%** (BF16) | **95.046%** (BF16) | [8 GPUs](scripts/train_care_fast.py) |
+| [CaReNet-M2](https://huggingface.co/lime-j/carenet/tree/main/carenet-m2) | 224 | 300 | 75.936% (BF16) | **75.918%** (BF16) | **92.692%** (BF16) | [4 GPUs](scripts/train_m2_224_300ep_fast.sh) |
+| [CaReNet-M3](https://huggingface.co/lime-j/carenet/tree/main/carenet-m3) | 224 | 300 | 78.314% (BF16) | **78.318%** (BF16) | **94.100%** (BF16) | [4 GPUs](scripts/train_m3_224_300ep_fast.sh) |
+| [CaReNet-M4](https://huggingface.co/lime-j/carenet/tree/main/carenet-m4) | 224 | 300 | 79.720% (BF16) | **79.710%** (BF16) | **94.650%** (BF16) | [8 GPUs](scripts/train_m4_224_300ep_fast.sh) |
+| [CaReNet-M4](https://huggingface.co/lime-j/carenet/tree/main/carenet-m4-256-300ep) | 256 | 300 | 80.488% (BF16) | **80.476%** (BF16) | **95.016%** (BF16) | [8 GPUs](scripts/train_m4_256_300ep_fast.sh) |
+| [CaReNet-M4](https://huggingface.co/lime-j/carenet/tree/main/carenet-m4-256-450ep) | 256 | 450 | 80.634% (BF16) | **80.624%** (BF16) | **95.046%** (BF16) | [8 GPUs](scripts/train_m4_256_450ep_fast.sh) |
 
 The merged scores measure the downloadable weights on all 50,000 ImageNet-1K validation images.
 
@@ -156,40 +156,25 @@ is saved to `output/m1-gpu/best.pth.tar`.
 
 #### M2, M3 and M4 on multiple GPUs
 
-Set `model` to `m2`, `m3` or `m4` and use a fresh output directory for each
-run. The command launches one process per GPU on a single host. Each process
-uses its local batch for batch normalization and Mixup/CutMix.
+Choose the launch script linked in the [results table](#gpu-reproduction).
+Set `DATA` as above and choose a new output directory. For example, to run
+M4 at 256 × 256 for 450 epochs on eight GPUs, use
 
 ```bash
-model=m4
-size=224
-epochs=300
-# For M4 at 256, set size=256 and choose epochs=300 or epochs=450.
-lr=0.00275
-if [ "$size" = 256 ]; then lr=0.0025; fi
-mesa_start=$((epochs / 4))
-out="output/$model-$size-${epochs}ep"
-gpus=4
-if [ "$model" = m4 ]; then gpus=8; fi
-local_batch=$((2048 / gpus))
-export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-torchrun --standalone --nproc-per-node="$gpus" scripts/train_care_fast.py \
-  --model "carenet_$model" --img-size "$size" --data-dir "$DATA" --data-mode dali_gpu_pil \
-  --output-dir "$out" --precision bf16 --tf32 --seed 42 \
-  --batch-size 2048 --bn-group-size "$local_batch" --mixup-group-size "$local_batch" \
-  --steps-per-epoch 632 --epochs "$epochs" --warmup-epochs 20 --cooldown-epochs 10 \
-  --lr "$lr" --warmup-lr 2e-6 --min-lr 2e-5 --weight-decay 0.05 --clip-grad 0.02 \
-  --ema-decay 0.9995 --mesa-start-epoch "$mesa_start" --mesa-scale 1 --ra-mstd 0.5 \
-  --workers 8 --decode-threads 8 --val-batch-size 256 --dali-prefetch 2 \
-  --dali-hot-bytes 160000000000 --val-base-interval 5 --save-interval 50
+export OUTPUT_DIR=output/m4-256-450ep
+bash scripts/train_m4_256_450ep_fast.sh
 ```
+
+Each launcher sets the resolution, learning rate, schedule and process count.
+Use `CUDA_VISIBLE_DEVICES` to select GPUs on a single host. Each process
+uses its local batch for batch normalization and Mixup/CutMix.
 
 The multi-GPU runs include 10 cooldown epochs after the scheduled epochs.
 The 450-epoch M4 run starts from scratch. MESA starts at zero-based epoch
 112 for 450 epochs and 75 for 300 epochs.
 The trainer selects `best.pth.tar` by EMA top-1 across the entire run.
-To continue an interrupted run, append `--resume "$out/last.pth.tar"`
-to the same command.
+To continue an interrupted run, append `--resume`
+to the same command with the original `OUTPUT_DIR`.
 
 ### Reproduce on TPU
 
