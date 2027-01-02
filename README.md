@@ -27,8 +27,9 @@ auxiliary weights from the inference graph.
 | [CaReNet-M3](https://huggingface.co/lime-j/carenet/tree/main/carenet-m3) | 224 | 300 | 78.314% (BF16) | **78.318%** (BF16) | **94.100%** (BF16) | [4 GPUs](scripts/train_care_fast.py) |
 | [CaReNet-M4](https://huggingface.co/lime-j/carenet/tree/main/carenet-m4) | 224 | 300 | 79.720% (BF16) | **79.710%** (BF16) | **94.650%** (BF16) | [8 GPUs](scripts/train_care_fast.py) |
 | [CaReNet-M4](https://huggingface.co/lime-j/carenet/tree/main/carenet-m4-256-300ep) | 256 | 300 | 80.488% (BF16) | **80.476%** (BF16) | **95.016%** (BF16) | [8 GPUs](scripts/train_care_fast.py) |
+| [CaReNet-M4](https://huggingface.co/lime-j/carenet/tree/main/carenet-m4-256-450ep) | 256 | 450 | 80.634% (BF16) | **80.624%** (BF16) | **95.046%** (BF16) | [8 GPUs](scripts/train_care_fast.py) |
 
-We are re-training all variants on GPU and release checkpoints on GPU to make sure 100% reproducibility. 
+The merged scores measure the downloadable weights on all 50,000 ImageNet-1K validation images.
 
 ### Original TPU results
 
@@ -95,10 +96,9 @@ with torch.no_grad():
 
 ### Reproduce on GPU
 
-All four GPU runs use 224 × 224 inputs, a global batch of 2,048 images and
-632 optimizer steps per epoch. They share a 300-epoch cosine schedule with
-20 warmup epochs and a configured learning rate of 0.00275. The highest
-scheduled rate is about 0.00272017 at epoch 20.
+All runs use a global batch of 2,048 images, 632 updates per epoch and
+20 warmup epochs within the cosine schedule. The 224 × 224 runs use a
+configured learning rate of 0.00275. Both 256 × 256 M4 runs use 0.0025.
 
 | Model | GPUs | Images per GPU | BN and Mixup group size | Precision |
 |---|---:|---:|---:|---|
@@ -125,6 +125,22 @@ python scripts/prepare_imagenet_bin.py --train-repo benjamin-paine/imagenet-1k \
   --out-dir "$DATA" --val-raw-path "$DATA/val_224.raw"
 ```
 
+For M4 at 256 × 256, reuse the training JPEGs and build a separate validation
+cache from the original images. Run this from the repository root. The loader
+resizes the shorter side to 284 pixels and takes a 256 × 256 center crop.
+
+```bash
+python - <<'CACHE'
+import os
+from pathlib import Path
+from scripts.prepare_imagenet_bin import pack_val_raw
+
+root = Path(os.environ["DATA"])
+pack_val_raw("benjamin-paine/imagenet-1k", "validation", root,
+             root / "val_256.raw", img_size=256, crop_pct=0.9, workers=8)
+CACHE
+```
+
 #### M1 on one GPU
 
 Run the [M1 script](scripts/train_m1_224_300ep_fast.sh) with a fresh output directory.
@@ -146,24 +162,33 @@ uses its local batch for batch normalization and Mixup/CutMix.
 
 ```bash
 model=m4
+size=224
+epochs=300
+# For M4 at 256, set size=256 and choose epochs=300 or epochs=450.
+lr=0.00275
+if [ "$size" = 256 ]; then lr=0.0025; fi
+mesa_start=$((epochs / 4))
+out="output/$model-$size-${epochs}ep"
 gpus=4
 if [ "$model" = m4 ]; then gpus=8; fi
 local_batch=$((2048 / gpus))
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 torchrun --standalone --nproc-per-node="$gpus" scripts/train_care_fast.py \
-  --model "carenet_$model" --img-size 224 --data-dir "$DATA" --data-mode dali_gpu_pil \
-  --output-dir "output/$model-gpu" --precision bf16 --tf32 --seed 42 \
+  --model "carenet_$model" --img-size "$size" --data-dir "$DATA" --data-mode dali_gpu_pil \
+  --output-dir "$out" --precision bf16 --tf32 --seed 42 \
   --batch-size 2048 --bn-group-size "$local_batch" --mixup-group-size "$local_batch" \
-  --steps-per-epoch 632 --epochs 300 --warmup-epochs 20 --cooldown-epochs 10 \
-  --lr 0.00275 --warmup-lr 2e-6 --min-lr 2e-5 --weight-decay 0.05 --clip-grad 0.02 \
-  --ema-decay 0.9995 --mesa-start-epoch 75 --mesa-scale 1 --ra-mstd 0.5 \
+  --steps-per-epoch 632 --epochs "$epochs" --warmup-epochs 20 --cooldown-epochs 10 \
+  --lr "$lr" --warmup-lr 2e-6 --min-lr 2e-5 --weight-decay 0.05 --clip-grad 0.02 \
+  --ema-decay 0.9995 --mesa-start-epoch "$mesa_start" --mesa-scale 1 --ra-mstd 0.5 \
   --workers 8 --decode-threads 8 --val-batch-size 256 --dali-prefetch 2 \
   --dali-hot-bytes 160000000000 --val-base-interval 5 --save-interval 50
 ```
 
-The multi-GPU runs include 10 cooldown epochs after the 300-epoch schedule.
+The multi-GPU runs include 10 cooldown epochs after the scheduled epochs.
+The 450-epoch M4 run starts from scratch. MESA starts at zero-based epoch
+112 for 450 epochs and 75 for 300 epochs.
 The trainer selects `best.pth.tar` by EMA top-1 across the entire run.
-To continue an interrupted run, append `--resume "output/$model-gpu/last.pth.tar"`
+To continue an interrupted run, append `--resume "$out/last.pth.tar"`
 to the same command.
 
 ### Reproduce on TPU
